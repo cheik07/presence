@@ -5,10 +5,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Scanner — {{ $event->title }}</title>
     <meta name="description" content="Interface de scan QR pour {{ $event->title }}">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Présence">
+    <link rel="manifest" href="{{ asset('organizer.webmanifest') }}">
+    <link rel="apple-touch-icon" href="{{ asset('icons/presence-192.png') }}">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet">
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite(['resources/css/app.css', 'resources/js/app.js', 'resources/js/scan.js'])
     <meta name="csrf-token" content="{{ csrf_token() }}">
+    <script>
+        if ('serviceWorker' in navigator && window.isSecureContext) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/service-worker.js')
+                    .catch((error) => console.error('Impossible d’activer le mode PWA organisateur.', error));
+            });
+        }
+    </script>
 
     <style>
         :root {
@@ -233,9 +246,6 @@
 
 </div>
 
-{{-- ── Fallback jsQR (CDN) pour Safari/Firefox qui ne supportent pas BarcodeDetector ── --}}
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-
 <script>
 // ── Configuration ──────────────────────────────────────────────────────────
 const SCAN_URL   = "{{ route('scan.store', $event) }}";
@@ -282,12 +292,38 @@ function initDetector() {
                 scheduleNativeScan();
                 return;
             }
-            startJsQrLoop();
+            startJsQrFallback();
         });
     } else {
-        document.getElementById('engine-badge').textContent = 'jsQR';
-        startJsQrLoop();
+        startJsQrFallback();
     }
+}
+
+async function startJsQrFallback() {
+    try {
+        await waitForJsQR();
+        document.getElementById('engine-badge').textContent = 'jsQR local';
+        startJsQrLoop();
+    } catch (error) {
+        setFeedback('error', '❌', error.message);
+    }
+}
+
+function waitForJsQR() {
+    if (typeof window.jsQR === 'function') {
+        return Promise.resolve();
+    }
+
+    return new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => {
+            reject(new Error('La bibliothèque locale jsQR n’a pas pu être chargée.'));
+        }, 10000);
+
+        window.addEventListener('presence:jsqr-ready', () => {
+            clearTimeout(timeout);
+            resolve();
+        }, { once: true });
+    });
 }
 
 // ── Moteur 1 : BarcodeDetector (Chrome/Android) ───────────────────────────
@@ -320,7 +356,7 @@ function startJsQrLoop() {
         ctx.drawImage(video, 0, 0);
 
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const result  = jsQR(imgData.data, imgData.width, imgData.height, {
+        const result  = window.jsQR(imgData.data, imgData.width, imgData.height, {
             inversionAttempts: 'dontInvert',
         });
         if (result) handleContent(result.data);

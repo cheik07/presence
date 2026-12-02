@@ -44,12 +44,18 @@
                         </div>
                     </div>
                     <p class="mt-4 text-xs text-gray-400">
-                        {{ __('Auto-delete on') }} {{ $event->delete_at->translatedFormat('d F Y') }}
+                        @if ($event->archived_at)
+                            Événement archivé le {{ $event->archived_at->translatedFormat('d F Y à H:i') }}.
+                            Les données sont conservées en lecture seule.
+                        @else
+                            Archivage prévu le {{ $event->archive_at->translatedFormat('d F Y') }}.
+                        @endif
                     </p>
                 </div>
             </div>
 
             {{-- Lien d'inscription --}}
+            @unless ($event->archived_at)
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg mb-6">
                 <div class="p-6" x-data="{ copied: false }">
                     <h3 class="text-lg font-semibold text-gray-900 mb-3">{{ __('Registration Link') }}</h3>
@@ -72,6 +78,7 @@
                     </div>
                 </div>
             </div>
+            @endunless
 
             {{-- Statut inscriptions + Actions --}}
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg mb-6">
@@ -79,7 +86,7 @@
                     <div class="flex flex-wrap items-center justify-between gap-4">
                         <div class="flex items-center gap-3">
                             <h3 class="text-lg font-semibold text-gray-900">{{ __('Registration Open') }}</h3>
-                            @if ($event->registration_open)
+                            @if ($event->registration_open && !$event->archived_at)
                                 <span class="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-800">
                                     {{ __('Yes') }}
                                 </span>
@@ -88,9 +95,15 @@
                                     {{ __('No') }}
                                 </span>
                             @endif
+                            @if ($event->archived_at)
+                                <span class="inline-flex items-center rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">
+                                    Archivé
+                                </span>
+                            @endif
                         </div>
 
                         <div class="flex flex-wrap items-center gap-3">
+                            @unless ($event->archived_at)
                             {{-- Ouvrir / Fermer les inscriptions --}}
                             <form method="POST" action="{{ route('events.toggle-registration', $event) }}">
                                 @csrf
@@ -114,6 +127,7 @@
                                 </svg>
                                 Scanner
                             </a>
+                            @endunless
 
                             {{-- Tableau de présences --}}
                             <a href="{{ route('attendance.index', $event) }}"
@@ -177,6 +191,7 @@
             </div>
 
             {{-- Supprimer --}}
+            @unless ($event->archived_at)
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg" x-data="{ confirmDelete: false }">
                 <div class="p-6">
                     <div class="flex items-center justify-between">
@@ -210,6 +225,7 @@
                     </div>
                 </div>
             </div>
+            @endunless
 
         </div>
     </div>

@@ -6,6 +6,7 @@ use App\Models\Event;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class EventController extends Controller
@@ -17,11 +18,27 @@ class EventController extends Controller
     {
         $events = Auth::user()
             ->events()
+            ->whereNull('archived_at')
             ->withCount('participants')
             ->orderByDesc('start_date')
             ->get();
 
         return view('events.index', compact('events'));
+    }
+
+    /**
+     * Liste les événements archivés du responsable connecté.
+     */
+    public function archived(): View
+    {
+        $events = Auth::user()
+            ->events()
+            ->whereNotNull('archived_at')
+            ->withCount('participants')
+            ->orderByDesc('archived_at')
+            ->get();
+
+        return view('events.archived', compact('events'));
     }
 
     /**
@@ -38,48 +55,48 @@ class EventController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $request->validate([
-            'title'                   => 'required|string|max:255',
-            'start_date'              => 'required|date|after_or_equal:today',
-            'days_count'              => 'required|integer|min:1|max:7',
-            'columns'                 => 'required|array|min:1|max:10',
-            'columns.*.header'        => 'required|string|max:100',
-            'columns.*.type'          => 'required|in:text,phone,number',
-            'columns.*.required'      => 'required|boolean',
-            'key_column'              => 'required|string',
+            'title' => 'required|string|max:255',
+            'start_date' => 'required|date|after_or_equal:today',
+            'days_count' => 'required|integer|min:1|max:7',
+            'columns' => 'required|array|min:1|max:10',
+            'columns.*.header' => 'required|string|max:100',
+            'columns.*.type' => 'required|in:text,phone,number',
+            'columns.*.required' => 'required|boolean',
+            'key_column' => 'required|string',
         ]);
 
         // Construire columns_def avec des clés générées
         $columnsDef = [];
         foreach ($validated['columns'] as $i => $col) {
-            $key = \Illuminate\Support\Str::slug($col['header'], '_') ?: 'col_' . ($i + 1);
+            $key = Str::slug($col['header'], '_') ?: 'col_'.($i + 1);
 
             // Éviter les doublons de clé
             $baseKey = $key;
             $suffix = 1;
             while (collect($columnsDef)->pluck('key')->contains($key)) {
-                $key = $baseKey . '_' . $suffix++;
+                $key = $baseKey.'_'.$suffix++;
             }
 
             $columnsDef[] = [
-                'key'      => $key,
-                'header'   => $col['header'],
-                'type'     => $col['type'],
+                'key' => $key,
+                'header' => $col['header'],
+                'type' => $col['type'],
                 'required' => (bool) $col['required'],
             ];
         }
 
         // Valider que key_column pointe sur un index valide
         $keyIndex = (int) $validated['key_column'];
-        if (!isset($columnsDef[$keyIndex])) {
+        if (! isset($columnsDef[$keyIndex])) {
             return back()->withErrors(['key_column' => 'Colonne clé invalide.'])->withInput();
         }
 
         $event = Auth::user()->events()->create([
-            'title'       => $validated['title'],
-            'start_date'  => $validated['start_date'],
-            'days_count'  => $validated['days_count'],
+            'title' => $validated['title'],
+            'start_date' => $validated['start_date'],
+            'days_count' => $validated['days_count'],
             'columns_def' => $columnsDef,
-            'key_column'  => $columnsDef[$keyIndex]['key'],
+            'key_column' => $columnsDef[$keyIndex]['key'],
         ]);
 
         return redirect()
@@ -104,10 +121,10 @@ class EventController extends Controller
      */
     public function toggleRegistration(Event $event): RedirectResponse
     {
-        $this->authorizeEvent($event);
+        $this->authorizeActiveEvent($event);
 
         $event->update([
-            'registration_open' => !$event->registration_open,
+            'registration_open' => ! $event->registration_open,
         ]);
 
         return back()->with('success', __('Registration status updated.'));
@@ -118,7 +135,7 @@ class EventController extends Controller
      */
     public function destroy(Event $event): RedirectResponse
     {
-        $this->authorizeEvent($event);
+        $this->authorizeActiveEvent($event);
 
         $event->delete();
 
@@ -135,5 +152,15 @@ class EventController extends Controller
         if ($event->user_id !== Auth::id()) {
             abort(403);
         }
+    }
+
+    /**
+     * Refuse les actions de modification sur un événement archivé.
+     */
+    private function authorizeActiveEvent(Event $event): void
+    {
+        $this->authorizeEvent($event);
+
+        abort_if($event->archived_at !== null, 403);
     }
 }

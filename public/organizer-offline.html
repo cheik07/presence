@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#4f46e5">
+    <title>Connexion requise — Présence</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Arial, sans-serif;
+            color: #111827;
+            background: #f3f4f6;
+        }
+
+        body {
+            box-sizing: border-box;
+            display: grid;
+            min-height: 100vh;
+            place-items: center;
+            margin: 0;
+            padding: 1.5rem;
+        }
+
+        main {
+            width: min(100%, 28rem);
+            padding: 1.5rem;
+            border: 1px solid #e5e7eb;
+            border-radius: 1rem;
+            background: #fff;
+            box-shadow: 0 1px 3px #00000012;
+        }
+
+        h1 { margin-top: 0; }
+        p { line-height: 1.5; color: #4b5563; }
+
+        button {
+            min-height: 2.75rem;
+            border: 0;
+            border-radius: 0.625rem;
+            padding: 0.75rem 1rem;
+            background: #4338ca;
+            color: #fff;
+            font-weight: 700;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Connexion Internet requise</h1>
+    <p>L’application organisateur est installée, mais la gestion des événements et le scan nécessitent une connexion au serveur.</p>
+    <p>Les scans hors ligne ne sont pas enregistrés. Reconnectez-vous puis réessayez.</p>
+    <button type="button" onclick="window.location.reload()">Réessayer</button>
+</main>
+</body>
+</html>

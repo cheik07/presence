@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#4f46e5">
+    <title>Mes codes de présence</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Arial, sans-serif;
+            color: #111827;
+            background: #f9fafb;
+        }
+
+        body {
+            box-sizing: border-box;
+            max-width: 32rem;
+            min-height: 100vh;
+            margin: 0 auto;
+            padding: 2rem 1rem;
+        }
+
+        main {
+            padding: 1.5rem;
+            border: 1px solid #e5e7eb;
+            border-radius: 1rem;
+            background: #fff;
+            box-shadow: 0 1px 3px #00000012;
+        }
+
+        h1 { margin: 0; font-size: 1.5rem; }
+        p { line-height: 1.5; }
+        .muted { color: #6b7280; font-size: 0.875rem; }
+
+        #days {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin: 1.5rem 0;
+        }
+
+        #days button, .download-button {
+            min-height: 2.75rem;
+            border: 1px solid #c7d2fe;
+            border-radius: 0.625rem;
+            padding: 0.625rem 0.875rem;
+            background: #fff;
+            color: #3730a3;
+            font-weight: 700;
+        }
+
+        #days button[aria-pressed="true"], #download-png {
+            border-color: #4338ca;
+            background: #4338ca;
+            color: #fff;
+        }
+
+        #qr {
+            display: block;
+            width: min(100%, 20rem);
+            height: auto;
+            margin: 1rem auto;
+            border: 1px solid #e5e7eb;
+            border-radius: 0.75rem;
+            background: #fff;
+        }
+
+        .download-actions {
+            display: grid;
+            gap: 0.5rem;
+            margin-top: 1rem;
+        }
+
+        .download-button {
+            cursor: pointer;
+            width: 100%;
+        }
+
+        #download-svg {
+            background: #fff;
+            color: #3730a3;
+        }
+
+        #download-status {
+            margin-top: 0.75rem;
+        }
+
+        #download-status.error {
+            color: #991b1b;
+        }
+
+        #message {
+            padding: 0.875rem;
+            border-radius: 0.625rem;
+            background: #eef2ff;
+            color: #3730a3;
+        }
+
+        #message.error {
+            background: #fef2f2;
+            color: #991b1b;
+        }
+
+        [hidden] { display: none !important; }
+    </style>
+</head>
+<body>
+<main>
+    <h1 id="event-title">Mes codes de présence</h1>
+    <p id="event-details" class="muted"></p>
+    <p id="message" role="status" aria-live="polite">Chargement de la copie enregistrée sur cet appareil…</p>
+    <div id="days" aria-label="Choisir le jour de l’événement"></div>
+    <p id="day-label" class="muted" hidden></p>
+    <img id="qr" alt="Code QR de présence" hidden>
+    <div class="download-actions">
+        <button id="download-png" class="download-button" type="button" hidden>Télécharger le QR en PNG</button>
+        <button id="download-svg" class="download-button" type="button" hidden>Télécharger le QR en SVG</button>
+    </div>
+    <p id="download-status" class="muted" role="status" aria-live="polite" hidden></p>
+    <p id="reference" class="muted" hidden></p>
+</main>
+<script>
+    const message = document.getElementById('message');
+    const uuid = location.pathname.split('/').filter(Boolean).pop();
+
+    function showError(text) {
+        message.textContent = text;
+        message.classList.add('error');
+    }
+
+    function eventDate(dateString) {
+        const [year, month, day] = dateString.split('-').map(Number);
+
+        return new Intl.DateTimeFormat('fr-FR', {
+            dateStyle: 'long',
+            timeZone: 'UTC',
+        }).format(new Date(Date.UTC(year, month - 1, day)));
+    }
+
+    function todayInOuagadougou() {
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Africa/Ouagadougou',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+        }).formatToParts(new Date());
+        const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
+
+        return `${values.year}-${values.month}-${values.day}`;
+    }
+
+    function renderDay(day, record) {
+        const svg = record.qrSvgs[String(day)];
+        const qr = document.getElementById('qr');
+        const label = document.getElementById('day-label');
+        const downloadPngButton = document.getElementById('download-png');
+        const downloadSvgButton = document.getElementById('download-svg');
+
+        if (typeof svg !== 'string') {
+            showError('Le code QR de ce jour est manquant sur cet appareil.');
+            return;
+        }
+
+        qr.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        qr.hidden = false;
+        label.textContent = `Jour ${day} sur ${record.daysCount}`;
+        label.hidden = false;
+        downloadPngButton.hidden = false;
+        downloadSvgButton.hidden = false;
+        downloadPngButton.onclick = () => downloadQrAsPng(svg, record.participantUuid, day);
+        downloadSvgButton.onclick = () => downloadQrAsSvg(svg, record.participantUuid, day);
+
+        for (const button of document.querySelectorAll('#days button')) {
+            button.setAttribute('aria-pressed', Number(button.dataset.day) === day ? 'true' : 'false');
+        }
+    }
+
+    function showDownloadStatus(text, isError = false) {
+        const status = document.getElementById('download-status');
+        status.textContent = text;
+        status.hidden = false;
+        status.classList.toggle('error', isError);
+    }
+
+    function triggerDownload(file, filename) {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function downloadQrAsSvg(svg, participantUuid, day) {
+        const file = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+        triggerDownload(file, `presence-${participantUuid}-jour-${day}.svg`);
+        showDownloadStatus('Téléchargement du SVG démarré.');
+    }
+
+    function downloadQrAsPng(svg, participantUuid, day) {
+        const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+        const image = new Image();
+
+        image.onload = () => {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 512;
+            const context = canvas.getContext('2d');
+
+            if (!context) {
+                URL.revokeObjectURL(svgUrl);
+                showDownloadStatus('La création du PNG a échoué. Téléchargez le QR au format SVG.', true);
+                return;
+            }
+
+            context.fillStyle = '#ffffff';
+            context.fillRect(0, 0, canvas.width, canvas.height);
+            context.drawImage(image, 0, 0, canvas.width, canvas.height);
+            URL.revokeObjectURL(svgUrl);
+
+            canvas.toBlob((file) => {
+                if (!file) {
+                    showDownloadStatus('La création du PNG a échoué. Téléchargez le QR au format SVG.', true);
+                    return;
+                }
+
+                triggerDownload(file, `presence-${participantUuid}-jour-${day}.png`);
+                showDownloadStatus('Téléchargement du PNG démarré.');
+            }, 'image/png');
+        };
+
+        image.onerror = () => {
+            URL.revokeObjectURL(svgUrl);
+            showDownloadStatus('La lecture du QR a échoué. Téléchargez-le au format SVG.', true);
+        };
+
+        image.src = svgUrl;
+    }
+
+    try {
+        const record = JSON.parse(localStorage.getItem(`presence:participant:${uuid}`) || 'null');
+
+        if (
+            !record ||
+            record.participantUuid !== uuid ||
+            typeof record.eventTitle !== 'string' ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(record.startDate) ||
+            !Number.isInteger(record.daysCount) ||
+            !record.qrSvgs ||
+            typeof record.qrSvgs !== 'object'
+        ) {
+            throw new Error('Aucune copie hors ligne valide n’a été trouvée.');
+        }
+
+        const days = Object.keys(record.qrSvgs)
+            .map(Number)
+            .filter((day) => Number.isInteger(day) && day >= 1 && day <= record.daysCount)
+            .sort((left, right) => left - right);
+
+        if (days.length !== record.daysCount) {
+            throw new Error('Les codes QR enregistrés sont incomplets.');
+        }
+
+        document.getElementById('event-title').textContent = record.eventTitle;
+        document.getElementById('event-details').textContent =
+            `${eventDate(record.startDate)} · ${record.daysCount} jour${record.daysCount > 1 ? 's' : ''}`;
+        document.getElementById('reference').textContent = `Réf. : ${record.participantUuid}`;
+        document.getElementById('reference').hidden = false;
+        message.textContent = 'Vos codes sont disponibles hors connexion. Présentez celui du jour correspondant.';
+
+        const daysElement = document.getElementById('days');
+        for (const day of days) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = `Jour ${day}`;
+            button.dataset.day = String(day);
+            button.setAttribute('aria-pressed', 'false');
+            button.addEventListener('click', () => renderDay(day, record));
+            daysElement.append(button);
+        }
+
+        const start = new Date(`${record.startDate}T00:00:00Z`).getTime();
+        const today = new Date(`${todayInOuagadougou()}T00:00:00Z`).getTime();
+        const todayNumber = Math.floor((today - start) / 86400000) + 1;
+        const initialDay = days.includes(todayNumber) ? todayNumber : days[0];
+
+        if (!days.includes(todayNumber)) {
+            message.textContent = 'Aujourd’hui est hors de la période de l’événement. Choisissez manuellement le jour à afficher.';
+        }
+
+        renderDay(initialDay, record);
+    } catch (error) {
+        console.error('Impossible de lire la copie hors ligne des QR codes.', error);
+        showError(error.message || 'Impossible de lire la copie hors ligne des QR codes.');
+    }
+</script>
+</body>
+</html>

@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Inscription confirmée — {{ $event->title }}</title>
     <meta name="description" content="Votre inscription à {{ $event->title }} est confirmée. Vos codes QR de présence sont disponibles ci-dessous.">
+    <meta name="theme-color" content="#4f46e5">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Présence">
+    <link rel="manifest" href="{{ route('registration.manifest', ['code' => $event->public_code, 'uuid' => $participant->uuid]) }}">
+    <link rel="apple-touch-icon" href="{{ asset('icons/presence-192.png') }}">
     <link rel="preconnect" href="https://fonts.bunny.net">
     <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -150,7 +155,7 @@
                                 </div>
 
                                 {{-- QR Code SVG inline --}}
-                                <div class="rounded-xl overflow-hidden shadow-md border border-gray-100 p-2 bg-white">
+                                <div class="qr-code rounded-xl overflow-hidden shadow-md border border-gray-100 p-2 bg-white">
                                     {!! $svg !!}
                                 </div>
 
@@ -162,20 +167,40 @@
                         @endforeach
                     </div>
                 </div>
+
+                <div class="px-5 pb-5">
+                    <button
+                        type="button"
+                        id="download-qr"
+                        class="w-full rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                    >
+                        Télécharger le QR du jour en image
+                    </button>
+                    <p id="download-status" class="mt-2 text-center text-xs text-gray-500" role="status" aria-live="polite"></p>
+                </div>
             </div>
 
-            {{-- ── Conseils ── --}}
+            {{-- ── Accès hors ligne ── --}}
             <div class="p-4 bg-amber-50 rounded-xl border border-amber-100 animate-in delay-3">
                 <div class="flex gap-3">
                     <span class="text-lg leading-none">💡</span>
                     <div>
-                        <h3 class="text-xs font-semibold text-amber-800 mb-1">Conseil</h3>
+                        <h3 class="text-xs font-semibold text-amber-800 mb-1">Vos codes sur cet appareil</h3>
                         <p class="text-xs text-amber-700 leading-relaxed">
-                            Ajoutez cette page à l'<strong>écran d'accueil</strong> de votre téléphone
-                            pour accéder à vos QR codes rapidement le jour J, même sans connexion internet.
+                            Préparez cette page avant l’événement pour retrouver vos codes sans connexion.
                         </p>
-                        <p class="mt-1.5 text-xs text-amber-600">
-                            🔒 Ce lien est personnel — ne le partagez pas.
+                        <p id="offline-status" class="mt-1.5 text-xs text-amber-700" role="status" aria-live="polite"></p>
+                        <button
+                            type="button"
+                            id="install-app"
+                            class="mt-3 rounded-lg border border-amber-300 bg-white px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                            hidden
+                        >
+                            Ajouter à l'écran d'accueil
+                        </button>
+                        <p id="install-help" class="mt-2 text-xs text-amber-700"></p>
+                        <p class="mt-2 text-xs text-amber-600">
+                            Le lien et les QR codes sont personnels — ne les partagez pas. Le mode hors ligne dépend du stockage du navigateur; téléchargez les codes en secours.
                         </p>
                     </div>
                 </div>
@@ -190,19 +215,21 @@
     </div>
 
     <script>
-        // ── Carrousel QR (pur JS, zéro dépendance) ──
+        const qrSvgs = @js($qrSvgs);
+        const participantUuid = @js($participant->uuid);
+        const eventTitle = @js($event->title);
+        const startDate = @js($event->start_date->toDateString());
+        const daysCount = {{ $event->days_count }};
         let currentDay = {{ array_key_first($qrSvgs ?? [1 => '']) }};
+        let deferredInstallPrompt = null;
 
         function showQr(day) {
-            // Cacher le slide courant
             const prev = document.getElementById('qr-day-' + currentDay);
             if (prev) prev.style.display = 'none';
 
-            // Désactiver la pastille courante
             const prevDot = document.getElementById('dot-' + currentDay);
             if (prevDot) prevDot.classList.remove('active');
 
-            // Afficher le nouveau slide
             currentDay = day;
             const next = document.getElementById('qr-day-' + day);
             if (next) {
@@ -210,10 +237,139 @@
                 next.style.animation = 'slideUp 0.25s ease both';
             }
 
-            // Activer la pastille
             const nextDot = document.getElementById('dot-' + day);
             if (nextDot) nextDot.classList.add('active');
         }
+
+        async function prepareOfflineAccess() {
+            const offlineStatus = document.getElementById('offline-status');
+            const installButton = document.getElementById('install-app');
+            const offlineRecord = {
+                participantUuid,
+                eventTitle,
+                startDate,
+                daysCount,
+                qrSvgs,
+            };
+            let savedLocally = false;
+
+            try {
+                localStorage.setItem('presence:participant:' + participantUuid, JSON.stringify(offlineRecord));
+                savedLocally = true;
+            } catch (error) {
+                console.error('Impossible d’enregistrer les QR codes hors ligne.', error);
+                offlineStatus.textContent = 'Le navigateur n’a pas pu enregistrer vos QR codes. Téléchargez chaque code en image avant de fermer cette page.';
+            }
+
+            if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+                if (savedLocally) {
+                    offlineStatus.textContent = 'Les QR codes sont enregistrés sur cet appareil, mais l’ouverture hors ligne n’est pas disponible dans ce navigateur ou cette connexion. Téléchargez-les en secours.';
+                }
+
+                return;
+            }
+
+            try {
+                await navigator.serviceWorker.register('/service-worker.js');
+                await navigator.serviceWorker.ready;
+
+                if (savedLocally) {
+                    offlineStatus.textContent = 'Copie hors ligne prête sur cet appareil. Vous pourrez rouvrir cette page sans connexion; téléchargez aussi vos codes en secours.';
+                    installButton.hidden = false;
+                }
+            } catch (error) {
+                console.error('Impossible de préparer l’ouverture hors ligne.', error);
+
+                if (savedLocally) {
+                    offlineStatus.textContent = 'Les QR codes sont enregistrés, mais la page hors ligne n’a pas pu être préparée. Téléchargez-les en image avant de fermer cette page.';
+                }
+            }
+        }
+
+        function downloadCurrentQr() {
+            const downloadStatus = document.getElementById('download-status');
+            const dayToDownload = currentDay;
+            const slide = document.querySelector('#qr-day-' + currentDay + ' .qr-code svg');
+
+            if (!slide) {
+                downloadStatus.textContent = 'Le QR du jour est introuvable.';
+                return;
+            }
+
+            const svg = new XMLSerializer().serializeToString(slide);
+            const svgUrl = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+            const image = new Image();
+
+            image.onload = function () {
+                const canvas = document.createElement('canvas');
+                canvas.width = 512;
+                canvas.height = 512;
+                const context = canvas.getContext('2d');
+
+                if (!context) {
+                    URL.revokeObjectURL(svgUrl);
+                    downloadStatus.textContent = 'La création de l’image a échoué. Essayez de faire une capture d’écran du QR.';
+                    return;
+                }
+
+                context.fillStyle = '#ffffff';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                URL.revokeObjectURL(svgUrl);
+
+                canvas.toBlob(function (imageBlob) {
+                    if (!imageBlob) {
+                        downloadStatus.textContent = 'Le téléchargement a échoué. Essayez de faire une capture d’écran du QR.';
+                        return;
+                    }
+
+                    const downloadUrl = URL.createObjectURL(imageBlob);
+                    const link = document.createElement('a');
+                    link.href = downloadUrl;
+                    link.download = 'presence-' + participantUuid + '-jour-' + dayToDownload + '.png';
+                    link.click();
+                    window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000);
+                    downloadStatus.textContent = 'Image PNG téléchargée.';
+                }, 'image/png');
+            };
+
+            image.onerror = function () {
+                URL.revokeObjectURL(svgUrl);
+                downloadStatus.textContent = 'Le téléchargement a échoué. Essayez de faire une capture d’écran du QR.';
+            };
+
+            image.src = svgUrl;
+        }
+
+        document.getElementById('download-qr').addEventListener('click', downloadCurrentQr);
+
+        document.getElementById('install-app').addEventListener('click', async function () {
+            const installHelp = document.getElementById('install-help');
+
+            if (!deferredInstallPrompt) {
+                installHelp.textContent = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+                    ? 'Dans Safari, touchez Partager, puis « Sur l’écran d’accueil ».'
+                    : 'Ouvrez le menu du navigateur et choisissez « Installer l’application » ou « Ajouter à l’écran d’accueil ».';
+                return;
+            }
+
+            deferredInstallPrompt.prompt();
+            await deferredInstallPrompt.userChoice;
+            deferredInstallPrompt = null;
+            document.getElementById('install-app').hidden = true;
+        });
+
+        window.addEventListener('beforeinstallprompt', function (event) {
+            event.preventDefault();
+            deferredInstallPrompt = event;
+            document.getElementById('install-app').hidden = false;
+        });
+
+        window.addEventListener('appinstalled', function () {
+            document.getElementById('install-help').textContent = 'Présence a été ajoutée à votre écran d’accueil.';
+        });
+
+        prepareOfflineAccess();
     </script>
 
 </body>

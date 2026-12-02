@@ -32,12 +32,12 @@ class AttendanceTest extends TestCase
     private function makeEvent(User $user, array $overrides = []): Event
     {
         return Event::create(array_merge([
-            'user_id'           => $user->id,
-            'title'             => 'Formation M6',
-            'start_date'        => now()->toDateString(),
-            'days_count'        => 2,
+            'user_id' => $user->id,
+            'title' => 'Formation M6',
+            'start_date' => now()->toDateString(),
+            'days_count' => 2,
             'registration_open' => false,
-            'columns_def'       => [
+            'columns_def' => [
                 ['key' => 'nom',       'header' => 'Nom',       'type' => 'text',  'required' => true],
                 ['key' => 'telephone', 'header' => 'Téléphone', 'type' => 'phone', 'required' => true],
             ],
@@ -49,9 +49,10 @@ class AttendanceTest extends TestCase
     {
         static $i = 0;
         $i++;
+
         return Participant::create([
-            'event_id'  => $event->id,
-            'answers'   => ['nom' => $nom, 'telephone' => $tel . $i],
+            'event_id' => $event->id,
+            'answers' => ['nom' => $nom, 'telephone' => $tel.$i],
             'key_value' => strtolower($nom),
         ]);
     }
@@ -60,8 +61,8 @@ class AttendanceTest extends TestCase
     {
         return Attendance::create([
             'participant_id' => $p->id,
-            'day_number'     => $day,
-            'scanned_by'     => $scanner?->id,
+            'day_number' => $day,
+            'scanned_by' => $scanner?->id,
         ]);
     }
 
@@ -73,18 +74,18 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $this->get(route('attendance.index', $event))
-             ->assertRedirect(route('login'));
+            ->assertRedirect(route('login'));
     }
 
     public function test_other_user_gets_403(): void
     {
-        $owner  = User::factory()->create();
-        $other  = User::factory()->create();
-        $event  = $this->makeEvent($owner);
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $event = $this->makeEvent($owner);
 
         $this->actingAs($other)
-             ->get(route('attendance.index', $event))
-             ->assertStatus(403);
+            ->get(route('attendance.index', $event))
+            ->assertStatus(403);
     }
 
     public function test_owner_can_access_attendance_page(): void
@@ -93,9 +94,25 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $this->actingAs($owner)
-             ->get(route('attendance.index', $event))
-             ->assertStatus(200)
-             ->assertSee('Formation M6');
+            ->get(route('attendance.index', $event))
+            ->assertStatus(200)
+            ->assertSee('Formation M6');
+    }
+
+    public function test_archived_event_keeps_attendance_read_only_and_exports_available(): void
+    {
+        $owner = User::factory()->create();
+        $event = $this->makeEvent($owner);
+        $event->forceFill(['archived_at' => now()])->save();
+
+        $this->actingAs($owner)
+            ->get(route('attendance.index', $event))
+            ->assertOk()
+            ->assertDontSee(route('scan.index', $event));
+
+        $this->get(route('attendance.export', $event))->assertOk();
+        $this->get(route('attendance.excel', $event))->assertOk();
+        $this->get(route('attendance.pdf', $event))->assertOk();
     }
 
     // ─── Contenu de la page ───────────────────────────────────────────────────
@@ -109,11 +126,11 @@ class AttendanceTest extends TestCase
         $this->makeParticipant($event, 'Kaboré Ibrahim');
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.index', $event));
+            ->get(route('attendance.index', $event));
 
         $response->assertStatus(200)
-                 ->assertSee('Traoré Aminata')
-                 ->assertSee('Kaboré Ibrahim');
+            ->assertSee('Traoré Aminata')
+            ->assertSee('Kaboré Ibrahim');
     }
 
     public function test_day_stats_are_correct(): void
@@ -133,7 +150,7 @@ class AttendanceTest extends TestCase
         $this->markPresent($p1, 2);
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.index', $event));
+            ->get(route('attendance.index', $event));
 
         // Les stats $byDay sont passées à la vue : on vérifie via les données Blade
         $response->assertStatus(200);
@@ -158,16 +175,16 @@ class AttendanceTest extends TestCase
         $this->assertDatabaseCount('attendances', 1);
 
         $this->actingAs($owner)
-             ->get(route('attendance.index', $event))
-             ->assertStatus(200)
-             ->assertSee('Absent');
+            ->get(route('attendance.index', $event))
+            ->assertStatus(200)
+            ->assertSee('Absent');
     }
 
     // ─── Isolation entre événements ───────────────────────────────────────────
 
     public function test_participants_of_other_event_are_not_visible(): void
     {
-        $owner  = User::factory()->create();
+        $owner = User::factory()->create();
         $event1 = $this->makeEvent($owner, ['title' => 'Événement 1']);
         $event2 = $this->makeEvent($owner, ['title' => 'Événement 2']);
 
@@ -175,10 +192,10 @@ class AttendanceTest extends TestCase
         $this->makeParticipant($event2, 'Participant Event 2');
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.index', $event1));
+            ->get(route('attendance.index', $event1));
 
         $response->assertSee('Participant Event 1')
-                 ->assertDontSee('Participant Event 2');
+            ->assertDontSee('Participant Event 2');
     }
 
     // ─── Événement vide ───────────────────────────────────────────────────────
@@ -189,9 +206,9 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $this->actingAs($owner)
-             ->get(route('attendance.index', $event))
-             ->assertStatus(200)
-             ->assertSee('0'); // total affiché = 0
+            ->get(route('attendance.index', $event))
+            ->assertStatus(200)
+            ->assertSee('0'); // total affiché = 0
     }
 
     // ─── Export CSV ───────────────────────────────────────────────────────────
@@ -202,7 +219,7 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.export', $event));
+            ->get(route('attendance.export', $event));
 
         $response->assertStatus(200);
         $this->assertStringContainsString(
@@ -228,19 +245,19 @@ class AttendanceTest extends TestCase
         $this->markPresent($p2, 1);
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.export', $event));
+            ->get(route('attendance.export', $event));
 
         $csv = $response->getContent();
 
         // En-têtes
-        $this->assertStringContainsString('Nom',      $csv);
-        $this->assertStringContainsString('Jour 1',   $csv);
-        $this->assertStringContainsString('Jour 2',   $csv);
+        $this->assertStringContainsString('Nom', $csv);
+        $this->assertStringContainsString('Jour 1', $csv);
+        $this->assertStringContainsString('Jour 2', $csv);
         $this->assertStringContainsString('Total jours', $csv);
 
         // Données
         $this->assertStringContainsString('Ouédraogo Fatou', $csv);
-        $this->assertStringContainsString('Sawadogo Paul',   $csv);
+        $this->assertStringContainsString('Sawadogo Paul', $csv);
     }
 
     public function test_csv_export_marks_presence_correctly(): void
@@ -252,8 +269,8 @@ class AttendanceTest extends TestCase
         $this->markPresent($p, 1); // présent jour 1, absent jour 2
 
         $csv = $this->actingAs($owner)
-                    ->get(route('attendance.export', $event))
-                    ->getContent();
+            ->get(route('attendance.export', $event))
+            ->getContent();
 
         // La ligne doit contenir 1 (présent J1) et 0 (absent J2)
         // et Total = 1
@@ -273,8 +290,8 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $this->actingAs($other)
-             ->get(route('attendance.export', $event))
-             ->assertStatus(403);
+            ->get(route('attendance.export', $event))
+            ->assertStatus(403);
     }
 
     // ─── Multi-jours ─────────────────────────────────────────────────────────
@@ -292,9 +309,9 @@ class AttendanceTest extends TestCase
         $this->assertDatabaseCount('attendances', 3);
 
         $this->actingAs($owner)
-             ->get(route('attendance.index', $event))
-             ->assertStatus(200)
-             ->assertSee('3/3');
+            ->get(route('attendance.index', $event))
+            ->assertStatus(200)
+            ->assertSee('3/3');
     }
 
     // ─── Export Excel (.xlsx) ────────────────────────────────────────────────
@@ -308,7 +325,7 @@ class AttendanceTest extends TestCase
         $this->markPresent($p, 1);
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.excel', $event));
+            ->get(route('attendance.excel', $event));
 
         $response->assertStatus(200);
         $this->assertStringContainsString(
@@ -325,8 +342,8 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $this->actingAs($other)
-             ->get(route('attendance.excel', $event))
-             ->assertStatus(403);
+            ->get(route('attendance.excel', $event))
+            ->assertStatus(403);
     }
 
     // ─── Export PDF ──────────────────────────────────────────────────────────
@@ -340,7 +357,7 @@ class AttendanceTest extends TestCase
         $this->markPresent($p, 1);
 
         $response = $this->actingAs($owner)
-                         ->get(route('attendance.pdf', $event));
+            ->get(route('attendance.pdf', $event));
 
         $response->assertStatus(200);
         $this->assertStringContainsString('application/pdf', $response->headers->get('Content-Type'));
@@ -355,7 +372,7 @@ class AttendanceTest extends TestCase
         $event = $this->makeEvent($owner);
 
         $this->actingAs($other)
-             ->get(route('attendance.pdf', $event))
-             ->assertStatus(403);
+            ->get(route('attendance.pdf', $event))
+            ->assertStatus(403);
     }
 }

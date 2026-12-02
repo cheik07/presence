@@ -11,6 +11,7 @@
                 </p>
             </div>
             <div class="flex items-center gap-3">
+                @unless ($event->archived_at)
                 {{-- Bouton scanner --}}
                 <a href="{{ route('scan.index', $event) }}"
                    class="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 transition">
@@ -20,6 +21,7 @@
                     </svg>
                     Scanner
                 </a>
+                @endunless
                 {{-- Export CSV --}}
                 <a href="{{ route('attendance.export', $event) }}"
                    class="inline-flex items-center gap-1.5 px-4 py-2 bg-white border border-gray-300 rounded-md font-semibold text-xs text-gray-700 uppercase tracking-widest hover:bg-gray-50 transition shadow-sm">

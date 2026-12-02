@@ -8,6 +8,8 @@ use App\Models\Participant;
 use App\Models\User;
 use App\Services\QrService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -38,12 +40,12 @@ class ScanTest extends TestCase
         $user = User::factory()->create();
 
         return Event::create(array_merge([
-            'user_id'           => $user->id,
-            'title'             => 'Scan Test Event',
-            'start_date'        => now()->toDateString(),   // aujourd'hui = jour 1
-            'days_count'        => 2,
+            'user_id' => $user->id,
+            'title' => 'Scan Test Event',
+            'start_date' => now()->toDateString(),   // aujourd'hui = jour 1
+            'days_count' => 2,
             'registration_open' => false,
-            'columns_def'       => [
+            'columns_def' => [
                 ['key' => 'nom', 'header' => 'Nom', 'type' => 'text', 'required' => true],
             ],
             'key_column' => 'nom',
@@ -56,8 +58,8 @@ class ScanTest extends TestCase
     private function makeParticipantQr(Event $event, int $day = 1): array
     {
         $participant = Participant::create([
-            'event_id'  => $event->id,
-            'answers'   => ['nom' => 'Traoré Aminata'],
+            'event_id' => $event->id,
+            'answers' => ['nom' => 'Traoré Aminata'],
             'key_value' => 'traoré aminata',
         ]);
 
@@ -67,7 +69,7 @@ class ScanTest extends TestCase
     }
 
     /** Poste un scan en tant qu'utilisateur authentifié. */
-    private function postScan(Event $event, string $content, ?User $user = null): \Illuminate\Testing\TestResponse
+    private function postScan(Event $event, string $content, ?User $user = null): TestResponse
     {
         $user ??= $event->user;
 
@@ -82,7 +84,7 @@ class ScanTest extends TestCase
     {
         $event = $this->makeEvent();
         $this->postJson(route('scan.store', $event), ['content' => 'x'])
-             ->assertStatus(401);
+            ->assertStatus(401);
     }
 
     /** Sans auth → GET redirige vers login */
@@ -90,7 +92,7 @@ class ScanTest extends TestCase
     {
         $event = $this->makeEvent();
         $this->get(route('scan.index', $event))
-             ->assertRedirect(route('login'));
+            ->assertRedirect(route('login'));
     }
 
     // ─── GET : interface scanner ───────────────────────────────────────────────
@@ -99,12 +101,14 @@ class ScanTest extends TestCase
     public function test_scan_page_is_accessible(): void
     {
         $event = $this->makeEvent();
-        $user  = $event->user;
+        $user = $event->user;
 
         $this->actingAs($user)
-             ->get(route('scan.index', $event))
-             ->assertStatus(200)
-             ->assertSee($event->title);
+            ->get(route('scan.index', $event))
+            ->assertStatus(200)
+            ->assertSee($event->title)
+            ->assertSee('organizer.webmanifest', false)
+            ->assertDontSee('cdn.jsdelivr.net');
     }
 
     public function test_other_user_cannot_access_or_scan_event(): void
@@ -115,6 +119,21 @@ class ScanTest extends TestCase
 
         $this->actingAs($other)->get(route('scan.index', $event))->assertForbidden();
         $this->actingAs($other)->postJson(route('scan.store', $event), ['content' => $content])->assertForbidden();
+    }
+
+    public function test_archived_event_cannot_be_scanned(): void
+    {
+        $event = $this->makeEvent();
+        [, $content] = $this->makeParticipantQr($event);
+        $event->forceFill(['archived_at' => now()])->save();
+
+        $this->actingAs($event->user)
+            ->get(route('scan.index', $event))
+            ->assertForbidden();
+
+        $this->actingAs($event->user)
+            ->postJson(route('scan.store', $event), ['content' => $content])
+            ->assertForbidden();
     }
 
     // ─── Scan valide ──────────────────────────────────────────────────────────
@@ -128,11 +147,11 @@ class ScanTest extends TestCase
         $response = $this->postScan($event, $content);
 
         $response->assertStatus(200)
-                 ->assertJsonPath('status', 'ok');
+            ->assertJsonPath('status', 'ok');
 
         $this->assertDatabaseHas('attendances', [
             'participant_id' => $participant->id,
-            'day_number'     => 1,
+            'day_number' => 1,
         ]);
     }
 
@@ -145,8 +164,8 @@ class ScanTest extends TestCase
         $response = $this->postScan($event, $content);
 
         $response->assertStatus(200)
-                 ->assertJsonPath('status', 'ok')
-                 ->assertJsonStructure(['participant' => ['uuid', 'answers']]);
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonStructure(['participant' => ['uuid', 'answers']]);
     }
 
     // ─── Doublon ─────────────────────────────────────────────────────────────
@@ -167,7 +186,7 @@ class ScanTest extends TestCase
         $response = $this->actingAs($user)->postJson(route('scan.store', $event), ['content' => $content]);
 
         $response->assertStatus(200)
-                 ->assertJsonPath('status', 'already');
+            ->assertJsonPath('status', 'already');
 
         // Toujours 1 seul enregistrement
         $this->assertDatabaseCount('attendances', 1);
@@ -190,7 +209,7 @@ class ScanTest extends TestCase
         $response = $this->postScan($event, $contentDay2);
 
         $response->assertStatus(422)
-                 ->assertJsonPath('status', 'wrong_day');
+            ->assertJsonPath('status', 'wrong_day');
 
         $this->assertDatabaseCount('attendances', 0);
     }
@@ -204,14 +223,14 @@ class ScanTest extends TestCase
         [, $content] = $this->makeParticipantQr($event, 1);
 
         // Modifier le dernier char de la signature
-        $parts    = explode('.', $content);
-        $parts[2] = substr($parts[2], 0, -1) . ($parts[2][-1] === 'A' ? 'B' : 'A');
-        $forged   = implode('.', $parts);
+        $parts = explode('.', $content);
+        $parts[2] = substr($parts[2], 0, -1).($parts[2][-1] === 'A' ? 'B' : 'A');
+        $forged = implode('.', $parts);
 
         $response = $this->postScan($event, $forged);
 
         $response->assertStatus(422)
-                 ->assertJsonPath('status', 'invalid');
+            ->assertJsonPath('status', 'invalid');
     }
 
     /** Day tampered (changé sans re-signer) → status=invalid */
@@ -221,14 +240,14 @@ class ScanTest extends TestCase
         [, $content] = $this->makeParticipantQr($event, 1);
 
         // Changer le jour de 1 à 2 sans toucher la signature
-        $parts    = explode('.', $content);
+        $parts = explode('.', $content);
         $parts[1] = '2';
         $tampered = implode('.', $parts);
 
         $response = $this->postScan($event, $tampered);
 
         $response->assertStatus(422)
-                 ->assertJsonPath('status', 'invalid');
+            ->assertJsonPath('status', 'invalid');
     }
 
     // ─── Format invalide ──────────────────────────────────────────────────────
@@ -239,8 +258,8 @@ class ScanTest extends TestCase
         $event = $this->makeEvent();
 
         $this->postScan($event, '')
-             ->assertStatus(422)
-             ->assertJsonPath('status', 'invalid');
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'invalid');
     }
 
     /** Contenu arbitraire → status=invalid */
@@ -249,8 +268,8 @@ class ScanTest extends TestCase
         $event = $this->makeEvent();
 
         $this->postScan($event, 'pas-un-qr-code')
-             ->assertStatus(422)
-             ->assertJsonPath('status', 'invalid');
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'invalid');
     }
 
     // ─── Participant inconnu ──────────────────────────────────────────────────
@@ -258,15 +277,15 @@ class ScanTest extends TestCase
     /** UUID valide mais inconnu dans cet événement → status=not_found */
     public function test_unknown_participant_returns_not_found(): void
     {
-        $event  = $this->makeEvent();
-        $fakeUuid = (string) \Illuminate\Support\Str::uuid();
+        $event = $this->makeEvent();
+        $fakeUuid = (string) Str::uuid();
 
         // Générer un code avec un UUID qui n'existe pas en base
         $content = QrService::generate($fakeUuid, 1, $event->qr_secret);
 
         $this->postScan($event, $content)
-             ->assertStatus(422)
-             ->assertJsonPath('status', 'not_found');
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'not_found');
     }
 
     // ─── Hors période ────────────────────────────────────────────────────────
@@ -282,8 +301,8 @@ class ScanTest extends TestCase
         [, $content] = $this->makeParticipantQr($event, 1);
 
         $this->postScan($event, $content)
-             ->assertStatus(422)
-             ->assertJsonPath('status', 'closed');
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'closed');
     }
 
     /** Événement qui commence demain → status=closed */
@@ -293,8 +312,8 @@ class ScanTest extends TestCase
         [, $content] = $this->makeParticipantQr($event, 1);
 
         $this->postScan($event, $content)
-             ->assertStatus(422)
-             ->assertJsonPath('status', 'closed');
+            ->assertStatus(422)
+            ->assertJsonPath('status', 'closed');
     }
 
     // ─── Multi-jours ─────────────────────────────────────────────────────────
@@ -303,17 +322,17 @@ class ScanTest extends TestCase
     public function test_two_participants_scanned_same_day(): void
     {
         $event = $this->makeEvent();
-        $user  = $event->user;
+        $user = $event->user;
 
         // Deux participants distincts (key_value différentes)
         $p1 = Participant::create([
-            'event_id'  => $event->id,
-            'answers'   => ['nom' => 'Traoré Aminata'],
+            'event_id' => $event->id,
+            'answers' => ['nom' => 'Traoré Aminata'],
             'key_value' => 'traoré aminata',
         ]);
         $p2 = Participant::create([
-            'event_id'  => $event->id,
-            'answers'   => ['nom' => 'Kaboré Ibrahim'],
+            'event_id' => $event->id,
+            'answers' => ['nom' => 'Kaboré Ibrahim'],
             'key_value' => 'kaboré ibrahim',
         ]);
 
@@ -321,9 +340,9 @@ class ScanTest extends TestCase
         $c2 = QrService::generate($p2->uuid, 1, $event->qr_secret);
 
         $this->actingAs($user)->postJson(route('scan.store', $event), ['content' => $c1])
-             ->assertJsonPath('status', 'ok');
+            ->assertJsonPath('status', 'ok');
         $this->actingAs($user)->postJson(route('scan.store', $event), ['content' => $c2])
-             ->assertJsonPath('status', 'ok');
+            ->assertJsonPath('status', 'ok');
 
         $this->assertDatabaseCount('attendances', 2);
     }

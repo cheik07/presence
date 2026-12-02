@@ -20,19 +20,19 @@ class Event extends Model
         'public_code',
         'registration_open',
         'qr_secret',
-        'delete_at',
     ];
 
     protected $casts = [
-        'start_date'       => 'date',
-        'delete_at'        => 'date',
-        'days_count'       => 'integer',
-        'registration_open'=> 'boolean',
-        'columns_def'      => 'array',
+        'start_date' => 'date',
+        'archive_at' => 'date',
+        'archived_at' => 'datetime',
+        'days_count' => 'integer',
+        'registration_open' => 'boolean',
+        'columns_def' => 'array',
     ];
 
     /**
-     * Génère automatiquement public_code, qr_secret et delete_at à la création.
+     * Génère automatiquement les identifiants et la date d'archivage.
      */
     protected static function booted(): void
     {
@@ -44,22 +44,24 @@ class Event extends Model
             if (empty($event->qr_secret)) {
                 $event->qr_secret = Str::random(40);
             }
+        });
 
-            if (empty($event->delete_at)) {
-                $event->delete_at = static::computeDeleteAt(
+        static::saving(function (self $event): void {
+            if ($event->isDirty(['start_date', 'days_count']) || empty($event->archive_at)) {
+                $event->archive_at = static::computeArchiveAt(
                     $event->start_date,
-                    $event->days_count
+                    (int) $event->days_count,
                 );
             }
         });
     }
 
     /**
-     * Calcule la date de suppression automatique : start_date + days_count + 7 jours.
+     * Calcule l'archivage 30 jours après le dernier jour de l'événement.
      */
-    public static function computeDeleteAt(Carbon|string $startDate, int $daysCount): Carbon
+    public static function computeArchiveAt(Carbon|string $startDate, int $daysCount): Carbon
     {
-        return Carbon::parse($startDate)->addDays($daysCount + 7);
+        return Carbon::parse($startDate)->addDays($daysCount - 1 + 30);
     }
 
     /**
@@ -79,7 +81,6 @@ class Event extends Model
         }
 
         $this->days_count = $newCount;
-        $this->delete_at  = static::computeDeleteAt($this->start_date, $newCount);
         $this->save();
     }
 

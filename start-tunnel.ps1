@@ -44,7 +44,20 @@ Pop-Location
 Write-Host "✅  Assets buildés." -ForegroundColor Green
 Write-Host ""
 
-# --- 3. Lance php artisan serve en arrière-plan ---
+# --- 3. Applique les migrations locales en attente ---
+Write-Host "🗄️  Vérification et application des migrations..." -ForegroundColor Yellow
+Push-Location $PSScriptRoot
+php artisan migrate --no-interaction
+$migrationExitCode = $LASTEXITCODE
+Pop-Location
+if ($migrationExitCode -ne 0) {
+    Write-Host "❌  Migration échouée. Vérifie que MySQL est démarré et que .env pointe vers la base locale." -ForegroundColor Red
+    exit 1
+}
+Write-Host "✅  Base de données prête." -ForegroundColor Green
+Write-Host ""
+
+# --- 4. Lance php artisan serve en arrière-plan ---
 Write-Host "🚀  Lancement de Laravel sur http://127.0.0.1:$port ..." -ForegroundColor Yellow
 $artisan = Start-Process -FilePath "php" `
     -ArgumentList "artisan","serve","--host=127.0.0.1","--port=$port" `
@@ -54,13 +67,14 @@ Start-Sleep -Seconds 2
 Write-Host "✅  Laravel démarré (PID $($artisan.Id))." -ForegroundColor Green
 Write-Host ""
 
-# --- 4. Lance cloudflared et capture l'URL ---
+# --- 5. Lance cloudflared et capture l'URL ---
 Write-Host "🌐  Ouverture du tunnel Cloudflare..." -ForegroundColor Yellow
 Write-Host "    (attends 5-10 secondes...)" -ForegroundColor DarkGray
 Write-Host ""
 
 $tunnelUrl = $null
-$logFile   = Join-Path $env:TEMP "cloudflared_presapp.log"
+$logFile   = Join-Path $env:TEMP ("cloudflared_presapp_{0}.log" -f $PID)
+Remove-Item -LiteralPath $logFile -Force -ErrorAction SilentlyContinue
 
 $tunnel = Start-Process -FilePath $cloudflared `
     -ArgumentList "tunnel","--url","http://127.0.0.1:$port","--logfile",$logFile `
@@ -84,7 +98,7 @@ if (-not $tunnelUrl) {
     $tunnelUrl = Read-Host "   Colle ici l'URL https://xxxx.trycloudflare.com affichée dans la fenêtre cloudflared"
 }
 
-# --- 5. Met à jour APP_URL dans .env ---
+# --- 6. Met à jour APP_URL dans .env ---
 Write-Host ""
 Write-Host "🔧  Mise à jour de APP_URL dans .env ..." -ForegroundColor Yellow
 $envContent = Get-Content $envFile -Raw
@@ -92,14 +106,14 @@ $envContent = $envContent -replace 'APP_URL=.*', "APP_URL=$tunnelUrl"
 Set-Content -Path $envFile -Value $envContent -NoNewline
 Write-Host "✅  APP_URL=$tunnelUrl" -ForegroundColor Green
 
-# --- 6. Vide le cache de config Laravel ---
+# --- 7. Vide le cache de config Laravel ---
 Write-Host "🧹  php artisan config:clear ..." -ForegroundColor Yellow
 Push-Location $PSScriptRoot
 php artisan config:clear | Out-Null
 Pop-Location
 Write-Host "✅  Cache vidé." -ForegroundColor Green
 
-# --- 7. Affiche le résumé ---
+# --- 8. Affiche le résumé ---
 Write-Host ""
 Write-Host "=====================================================" -ForegroundColor Cyan
 Write-Host "  🎉 TUNNEL ACTIF" -ForegroundColor Green
@@ -125,7 +139,7 @@ Write-Host ""
 # Ouvre automatiquement la page de diagnostic dans le navigateur du PC
 Start-Process "$tunnelUrl/diag"
 
-# --- 8. Attend Ctrl+C ---
+# --- 9. Attend Ctrl+C ---
 try {
     Write-Host "En attente... (Ctrl+C pour arrêter)" -ForegroundColor DarkGray
     while ($true) { Start-Sleep -Seconds 5 }

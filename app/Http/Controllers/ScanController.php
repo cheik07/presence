@@ -71,15 +71,16 @@ class ScanController extends Controller
         // ── 3. Vérifier la signature HMAC ──
         $parsed = QrService::parseAndVerify($content, $event->qr_secret);
 
-        if (!$parsed['valid']) {
+        if (! $parsed['valid']) {
             $reason = $parsed['reason'] ?? 'unknown';
+
             return $this->json('invalid', "Code QR invalide ({$reason}).");
         }
 
         // ── 4. Vérifier que le jour encodé = jour actuel ──
         if ($parsed['day'] !== $todayNumber) {
             return $this->json('wrong_day', sprintf(
-                "Ce code est pour le jour %d, mais nous sommes au jour %d.",
+                'Ce code est pour le jour %d, mais nous sommes au jour %d.',
                 $parsed['day'],
                 $todayNumber,
             ));
@@ -98,8 +99,8 @@ class ScanController extends Controller
         try {
             Attendance::create([
                 'participant_id' => $participant->id,
-                'day_number'     => $todayNumber,
-                'scanned_by'     => $request->user()?->id,
+                'day_number' => $todayNumber,
+                'scanned_by' => $request->user()?->id,
             ]);
         } catch (UniqueConstraintViolationException) {
             return $this->json('already', 'Participant déjà pointé aujourd\'hui.', $participant);
@@ -118,7 +119,7 @@ class ScanController extends Controller
     {
         $today = now()->startOfDay();
         $start = $event->start_date->startOfDay();
-        $end   = $start->copy()->addDays($event->days_count - 1)->endOfDay();
+        $end = $start->copy()->addDays($event->days_count - 1)->endOfDay();
 
         if ($today->lt($start) || $today->gt($end)) {
             return null;
@@ -132,12 +133,13 @@ class ScanController extends Controller
     private function authorizeEvent(Event $event): void
     {
         abort_unless($event->user_id === auth()->id(), 403);
+        abort_if($event->archived_at !== null, 403);
     }
 
     /**
      * Construit une réponse JSON normalisée.
      *
-     * @param  Participant|null $participant Données du participant (si identifié)
+     * @param  Participant|null  $participant  Données du participant (si identifié)
      */
     private function json(
         string $status,
@@ -145,31 +147,31 @@ class ScanController extends Controller
         ?Participant $participant = null,
     ): JsonResponse {
         $data = [
-            'status'  => $status,
+            'status' => $status,
             'message' => $message,
         ];
 
         if ($participant !== null) {
             // On expose uniquement les champs utiles à l'affichage du feedback
-            $keyCol  = $participant->event?->key_column ?? '';
-            $keyVal  = $participant->answers[$keyCol] ?? '';
+            $keyCol = $participant->event?->key_column ?? '';
+            $keyVal = $participant->answers[$keyCol] ?? '';
 
             $data['participant'] = [
-                'uuid'      => $participant->uuid,
+                'uuid' => $participant->uuid,
                 'key_label' => $keyCol,
                 'key_value' => $keyVal,
-                'answers'   => $participant->answers,
+                'answers' => $participant->answers,
             ];
         }
 
         $httpCode = match ($status) {
-            'ok'       => 200,
-            'already'  => 200,  // Pas une erreur serveur, juste un doublon
+            'ok' => 200,
+            'already' => 200,  // Pas une erreur serveur, juste un doublon
             'closed',
             'wrong_day',
             'not_found',
-            'invalid'  => 422,
-            default    => 500,
+            'invalid' => 422,
+            default => 500,
         };
 
         return response()->json($data, $httpCode);

@@ -24,12 +24,12 @@ class RegistrationTest extends TestCase
         $user = User::factory()->create();
 
         return Event::create(array_merge([
-            'user_id'           => $user->id,
-            'title'             => 'Formation test',
-            'start_date'        => now()->addDay()->toDateString(),
-            'days_count'        => 2,
+            'user_id' => $user->id,
+            'title' => 'Formation test',
+            'start_date' => now()->addDay()->toDateString(),
+            'days_count' => 2,
             'registration_open' => true,
-            'columns_def'       => [
+            'columns_def' => [
                 ['key' => 'telephone', 'header' => 'Téléphone', 'type' => 'phone',  'required' => true],
                 ['key' => 'nom',       'header' => 'Nom',       'type' => 'text',   'required' => true],
                 ['key' => 'age',       'header' => 'Âge',       'type' => 'number', 'required' => false],
@@ -43,8 +43,8 @@ class RegistrationTest extends TestCase
         return array_merge([
             'fields' => [
                 'telephone' => '70 00 00 01',
-                'nom'       => 'Kaboré Issaka',
-                'age'       => '35',
+                'nom' => 'Kaboré Issaka',
+                'age' => '35',
             ],
         ], $overrides);
     }
@@ -93,7 +93,7 @@ class RegistrationTest extends TestCase
 
         $response->assertRedirect();
         $this->assertDatabaseHas('participants', [
-            'event_id'  => $event->id,
+            'event_id' => $event->id,
             'key_value' => '70000001', // normalisé : chiffres uniquement
         ]);
     }
@@ -109,7 +109,7 @@ class RegistrationTest extends TestCase
         ]));
 
         $this->assertDatabaseHas('participants', [
-            'event_id'  => $event->id,
+            'event_id' => $event->id,
             'key_value' => '22670000001',
         ]);
     }
@@ -182,6 +182,17 @@ class RegistrationTest extends TestCase
         $this->assertDatabaseCount('participants', 0);
     }
 
+    public function test_archived_event_rejects_registration_even_if_registration_is_open(): void
+    {
+        $event = $this->makeEvent();
+        $event->forceFill(['archived_at' => now()])->save();
+
+        $this->post(route('registration.store', $event->public_code), $this->validPayload())
+            ->assertSessionHas('error');
+
+        $this->assertDatabaseCount('participants', 0);
+    }
+
     // ─── Validation par type ─────────────────────────────────────────────────
 
     /** Un champ obligatoire vide est refusé */
@@ -204,8 +215,8 @@ class RegistrationTest extends TestCase
         $response = $this->post("/e/{$event->public_code}", [
             'fields' => [
                 'telephone' => '70000001',
-                'nom'       => 'Test',
-                'age'       => 'trente-cinq', // invalide
+                'nom' => 'Test',
+                'age' => 'trente-cinq', // invalide
             ],
         ]);
 
@@ -227,7 +238,48 @@ class RegistrationTest extends TestCase
 
         $successResponse = $this->get($redirectUrl);
         $successResponse->assertStatus(200);
+        $successResponse->assertHeader('Cache-Control', 'no-store, private');
         $successResponse->assertSee('Inscription confirmée');
         $successResponse->assertSee('Kaboré Issaka');
+    }
+
+    public function test_participant_manifest_opens_the_correct_offline_page(): void
+    {
+        $event = $this->makeEvent();
+        $participant = Participant::create([
+            'event_id' => $event->id,
+            'answers' => ['nom' => 'Participant Test'],
+            'key_value' => '70000002',
+        ]);
+
+        $response = $this->get(route('registration.manifest', [
+            'code' => $event->public_code,
+            'uuid' => $participant->uuid,
+        ]));
+
+        $response->assertOk()
+            ->assertHeader('Content-Type', 'application/manifest+json')
+            ->assertJsonPath('start_url', route('registration.success', [
+                'code' => $event->public_code,
+                'uuid' => $participant->uuid,
+            ], false))
+            ->assertJsonPath('scope', route('registration.show', $event->public_code, false).'/')
+            ->assertJsonPath('display', 'standalone');
+    }
+
+    public function test_participant_manifest_does_not_expose_a_participant_from_another_event(): void
+    {
+        $event = $this->makeEvent();
+        $otherEvent = $this->makeEvent();
+        $participant = Participant::create([
+            'event_id' => $otherEvent->id,
+            'answers' => ['nom' => 'Participant Test'],
+            'key_value' => '70000003',
+        ]);
+
+        $this->get(route('registration.manifest', [
+            'code' => $event->public_code,
+            'uuid' => $participant->uuid,
+        ]))->assertNotFound();
     }
 }

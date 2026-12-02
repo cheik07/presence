@@ -30,23 +30,23 @@ class SchemaTest extends TestCase
     private function makeEvent(array $overrides = []): Event
     {
         return Event::create(array_merge([
-            'user_id'     => $this->makeUser()->id,
-            'title'       => 'Formation test',
-            'start_date'  => '2026-12-01',
-            'days_count'  => 3,
+            'user_id' => $this->makeUser()->id,
+            'title' => 'Formation test',
+            'start_date' => '2026-12-01',
+            'days_count' => 3,
             'columns_def' => [
                 ['key' => 'phone', 'header' => 'Téléphone', 'type' => 'phone', 'required' => true],
                 ['key' => 'name',  'header' => 'Nom',       'type' => 'text',  'required' => true],
             ],
-            'key_column'  => 'phone',
+            'key_column' => 'phone',
         ], $overrides));
     }
 
     private function makeParticipant(Event $event, string $keyValue = '70000001'): Participant
     {
         return Participant::create([
-            'event_id'  => $event->id,
-            'answers'   => ['phone' => $keyValue, 'name' => 'Test'],
+            'event_id' => $event->id,
+            'answers' => ['phone' => $keyValue, 'name' => 'Test'],
             'key_value' => $keyValue,
         ]);
     }
@@ -71,25 +71,25 @@ class SchemaTest extends TestCase
         $this->assertIsString($event->qr_secret);
     }
 
-    /** Test 3 : delete_at = start_date + days_count + 7 jours */
-    public function test_event_delete_at_is_start_plus_days_plus_7(): void
+    /** Test 3 : archivage prévu 30 jours après le dernier jour */
+    public function test_event_archive_at_is_thirty_days_after_its_last_day(): void
     {
         $event = $this->makeEvent([
             'start_date' => '2026-12-01',
             'days_count' => 3,
         ]);
 
-        // 2026-12-01 + 3 jours + 7 jours = 2026-12-11
-        $expected = Carbon::parse('2026-12-01')->addDays(3 + 7);
+        // Dernier jour : 2026-12-03; archivage : 30 jours plus tard.
+        $expected = Carbon::parse('2026-12-01')->addDays(3 - 1 + 30);
 
         $this->assertTrue(
-            $event->delete_at->isSameDay($expected),
-            "delete_at attendu {$expected->toDateString()}, obtenu {$event->delete_at->toDateString()}"
+            $event->archive_at->isSameDay($expected),
+            "archive_at attendu {$expected->toDateString()}, obtenu {$event->archive_at->toDateString()}"
         );
     }
 
-    /** Test 4 : extend() ajoute des jours et recalcule delete_at */
-    public function test_event_extend_adds_days_and_recalculates_delete_at(): void
+    /** Test 4 : extend() ajoute des jours et recalcule archive_at */
+    public function test_event_extend_adds_days_and_recalculates_archive_at(): void
     {
         $event = $this->makeEvent([
             'start_date' => '2026-12-01',
@@ -102,11 +102,11 @@ class SchemaTest extends TestCase
 
         $this->assertEquals(5, $event->days_count);
 
-        // 2026-12-01 + 5 jours + 7 jours = 2026-12-13
-        $expected = Carbon::parse('2026-12-01')->addDays(5 + 7);
+        // Dernier jour : 2026-12-05; archivage : 30 jours plus tard.
+        $expected = Carbon::parse('2026-12-01')->addDays(5 - 1 + 30);
         $this->assertTrue(
-            $event->delete_at->isSameDay($expected),
-            "delete_at après prolongation attendu {$expected->toDateString()}, obtenu {$event->delete_at->toDateString()}"
+            $event->archive_at->isSameDay($expected),
+            "archive_at après prolongation attendu {$expected->toDateString()}, obtenu {$event->archive_at->toDateString()}"
         );
     }
 
@@ -115,7 +115,7 @@ class SchemaTest extends TestCase
     /** Test 5 : UUID généré automatiquement pour chaque participant */
     public function test_participant_has_uuid(): void
     {
-        $event       = $this->makeEvent();
+        $event = $this->makeEvent();
         $participant = $this->makeParticipant($event);
 
         $this->assertNotEmpty($participant->uuid);
@@ -143,7 +143,7 @@ class SchemaTest extends TestCase
     {
         $this->expectException(QueryException::class);
 
-        $event       = $this->makeEvent();
+        $event = $this->makeEvent();
         $participant = $this->makeParticipant($event);
 
         Attendance::create(['participant_id' => $participant->id, 'day_number' => 1]);
@@ -155,7 +155,7 @@ class SchemaTest extends TestCase
     /** Test 8 : supprimer un événement supprime ses participants */
     public function test_deleting_event_cascades_to_participants(): void
     {
-        $event       = $this->makeEvent();
+        $event = $this->makeEvent();
         $participant = $this->makeParticipant($event);
 
         $event->delete();
@@ -166,11 +166,11 @@ class SchemaTest extends TestCase
     /** Test 9 : supprimer un participant supprime ses pointages */
     public function test_deleting_participant_cascades_to_attendances(): void
     {
-        $event       = $this->makeEvent();
+        $event = $this->makeEvent();
         $participant = $this->makeParticipant($event);
-        $attendance  = Attendance::create([
+        $attendance = Attendance::create([
             'participant_id' => $participant->id,
-            'day_number'     => 1,
+            'day_number' => 1,
         ]);
 
         $participant->delete();
@@ -183,7 +183,7 @@ class SchemaTest extends TestCase
     /** Test 10 : un événement appartient à un utilisateur */
     public function test_event_belongs_to_user(): void
     {
-        $user  = $this->makeUser();
+        $user = $this->makeUser();
         $event = $this->makeEvent(['user_id' => $user->id]);
 
         $this->assertTrue($event->user->is($user));
@@ -192,7 +192,7 @@ class SchemaTest extends TestCase
     /** Test 11 : un participant appartient à un événement */
     public function test_participant_belongs_to_event(): void
     {
-        $event       = $this->makeEvent();
+        $event = $this->makeEvent();
         $participant = $this->makeParticipant($event);
 
         $this->assertTrue($participant->event->is($event));

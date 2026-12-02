@@ -20,22 +20,23 @@ class EventTest extends TestCase
     {
         $user = User::factory()->create();
         $this->actingAs($user);
+
         return $user;
     }
 
     private function makeEventForUser(User $user, array $overrides = []): Event
     {
         return Event::create(array_merge([
-            'user_id'           => $user->id,
-            'title'             => 'Formation test',
-            'start_date'        => now()->addDay()->toDateString(),
-            'days_count'        => 3,
+            'user_id' => $user->id,
+            'title' => 'Formation test',
+            'start_date' => now()->addDay()->toDateString(),
+            'days_count' => 3,
             'registration_open' => true,
-            'columns_def'       => [
+            'columns_def' => [
                 ['key' => 'telephone', 'header' => 'Téléphone', 'type' => 'phone', 'required' => true],
                 ['key' => 'nom',       'header' => 'Nom',       'type' => 'text',  'required' => true],
             ],
-            'key_column'  => 'telephone',
+            'key_column' => 'telephone',
         ], $overrides));
     }
 
@@ -60,6 +61,16 @@ class EventTest extends TestCase
         $response->assertSee($event->title);
     }
 
+    public function test_authenticated_dashboard_advertises_the_organizer_pwa(): void
+    {
+        $this->createUserAndLogin();
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee('rel="manifest"', false)
+            ->assertSee('organizer.webmanifest', false);
+    }
+
     /** L'événement d'un autre utilisateur n'apparaît pas dans mon tableau de bord */
     public function test_user_does_not_see_other_users_events(): void
     {
@@ -72,6 +83,54 @@ class EventTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertDontSee('Événement secret');
+    }
+
+    public function test_archived_events_are_separated_from_dashboard_and_scoped_to_owner(): void
+    {
+        $user = $this->createUserAndLogin();
+        $activeEvent = $this->makeEventForUser($user, ['title' => 'Événement actif']);
+        $archivedEvent = $this->makeEventForUser($user, ['title' => 'Archive du propriétaire']);
+        $archivedEvent->forceFill(['archived_at' => now()])->save();
+
+        $otherArchivedEvent = $this->makeEventForUser(
+            User::factory()->create(),
+            ['title' => 'Archive d’un autre propriétaire'],
+        );
+        $otherArchivedEvent->forceFill(['archived_at' => now()])->save();
+
+        $this->get(route('dashboard'))
+            ->assertOk()
+            ->assertSee($activeEvent->title)
+            ->assertDontSee($archivedEvent->title)
+            ->assertDontSee($otherArchivedEvent->title);
+
+        $this->get(route('events.archived'))
+            ->assertOk()
+            ->assertSee($archivedEvent->title)
+            ->assertDontSee($activeEvent->title)
+            ->assertDontSee($otherArchivedEvent->title);
+    }
+
+    public function test_archived_event_is_read_only_and_cannot_be_deleted(): void
+    {
+        $user = $this->createUserAndLogin();
+        $event = $this->makeEventForUser($user);
+        $event->forceFill(['archived_at' => now()])->save();
+
+        $response = $this->get(route('events.show', $event))
+            ->assertOk()
+            ->assertSee('lecture seule')
+            ->assertDontSee('Scanner');
+
+        $this->assertStringNotContainsString(
+            'action="'.route('events.destroy', $event).'"',
+            $response->getContent(),
+        );
+
+        $this->patch(route('events.toggle-registration', $event))->assertForbidden();
+        $this->delete(route('events.destroy', $event))->assertForbidden();
+
+        $this->assertModelExists($event);
     }
 
     /** Un utilisateur ne peut pas voir la fiche d'un événement qui ne lui appartient pas */
@@ -127,10 +186,10 @@ class EventTest extends TestCase
         $user = $this->createUserAndLogin();
 
         $response = $this->post('/events', [
-            'title'      => 'Atelier Alpha',
+            'title' => 'Atelier Alpha',
             'start_date' => now()->addDay()->toDateString(),
             'days_count' => 2,
-            'columns'    => [
+            'columns' => [
                 ['header' => 'Téléphone', 'type' => 'phone', 'required' => '1'],
                 ['header' => 'Nom',       'type' => 'text',  'required' => '1'],
             ],
@@ -140,7 +199,7 @@ class EventTest extends TestCase
         $response->assertRedirect();
         $this->assertDatabaseHas('events', [
             'user_id' => $user->id,
-            'title'   => 'Atelier Alpha',
+            'title' => 'Atelier Alpha',
         ]);
     }
 

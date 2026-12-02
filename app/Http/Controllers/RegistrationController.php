@@ -7,8 +7,10 @@ use App\Models\Participant;
 use App\Services\QrImageService;
 use App\Services\QrService;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\View\View;
 
 class RegistrationController extends Controller
@@ -33,7 +35,7 @@ class RegistrationController extends Controller
         $event = Event::where('public_code', $code)->firstOrFail();
 
         // Vérifier que les inscriptions sont ouvertes
-        if (!$event->registration_open) {
+        if (! $event->registration_open || $event->archived_at !== null) {
             return back()->with('error', 'Les inscriptions sont fermées pour cet événement.');
         }
 
@@ -51,7 +53,7 @@ class RegistrationController extends Controller
 
         if (empty($keyValue)) {
             return back()
-                ->withErrors(['fields.' . $event->key_column => 'Cette valeur est requise.'])
+                ->withErrors(['fields.'.$event->key_column => 'Cette valeur est requise.'])
                 ->withInput();
         }
 
@@ -63,8 +65,7 @@ class RegistrationController extends Controller
         if ($alreadyExists) {
             return back()
                 ->withErrors([
-                    'fields.' . $event->key_column =>
-                        'Cette valeur est déjà inscrite à cet événement. Chaque personne ne peut s\'inscrire qu\'une seule fois.',
+                    'fields.'.$event->key_column => 'Cette valeur est déjà inscrite à cet événement. Chaque personne ne peut s\'inscrire qu\'une seule fois.',
                 ])
                 ->withInput();
         }
@@ -72,14 +73,14 @@ class RegistrationController extends Controller
         // Créer le participant
         try {
             $participant = Participant::create([
-                'event_id'  => $event->id,
-                'answers'   => $fields,
+                'event_id' => $event->id,
+                'answers' => $fields,
                 'key_value' => $keyValue,
             ]);
         } catch (UniqueConstraintViolationException) {
             // The database index remains the source of truth under concurrent submissions.
             return back()
-                ->withErrors(['fields.' . $event->key_column => 'Cette valeur est déjà inscrite à cet événement.'])
+                ->withErrors(['fields.'.$event->key_column => 'Cette valeur est déjà inscrite à cet événement.'])
                 ->withInput();
         }
 
@@ -93,7 +94,7 @@ class RegistrationController extends Controller
      * Page de confirmation après inscription réussie.
      * Affiche les informations du participant et les QR codes SVG (M4).
      */
-    public function success(string $code, string $uuid): View
+    public function success(string $code, string $uuid): Response
     {
         $event = Event::where('public_code', $code)->firstOrFail();
 
@@ -111,7 +112,54 @@ class RegistrationController extends Controller
         // Convertir chaque contenu QR en SVG inline
         $qrSvgs = QrImageService::svgAll($qrContents);
 
-        return view('registration.success', compact('event', 'participant', 'qrSvgs'));
+        return response()
+            ->view('registration.success', compact('event', 'participant', 'qrSvgs'))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    /**
+     * Fournit un manifeste lié à la page personnelle du participant.
+     */
+    public function manifest(string $code, string $uuid): JsonResponse
+    {
+        $event = Event::where('public_code', $code)->firstOrFail();
+        $participant = Participant::where('event_id', $event->id)
+            ->where('uuid', $uuid)
+            ->firstOrFail();
+        $startUrl = route('registration.success', [
+            'code' => $event->public_code,
+            'uuid' => $participant->uuid,
+        ], false);
+
+        return response()->json([
+            'id' => $startUrl,
+            'name' => $event->title.' — Présence',
+            'short_name' => 'Présence',
+            'description' => 'Les codes QR de présence de '.$event->title,
+            'start_url' => $startUrl,
+            'scope' => route('registration.show', $event->public_code, false).'/',
+            'display' => 'standalone',
+            'background_color' => '#f9fafb',
+            'theme_color' => '#4f46e5',
+            'icons' => [
+                [
+                    'src' => '/icons/presence-192.png',
+                    'sizes' => '192x192',
+                    'type' => 'image/png',
+                ],
+                [
+                    'src' => '/icons/presence-512.png',
+                    'sizes' => '512x512',
+                    'type' => 'image/png',
+                ],
+                [
+                    'src' => '/icons/presence.svg',
+                    'sizes' => 'any',
+                    'type' => 'image/svg+xml',
+                ],
+            ],
+        ])->header('Content-Type', 'application/manifest+json')
+            ->header('Cache-Control', 'no-store');
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -125,13 +173,13 @@ class RegistrationController extends Controller
         $rules = [];
 
         foreach ($columnsDef as $col) {
-            $key = 'fields.' . $col['key'];
+            $key = 'fields.'.$col['key'];
             $fieldRules = [$col['required'] ? 'required' : 'nullable'];
 
             match ($col['type']) {
-                'phone'  => array_push($fieldRules, 'string', 'max:20'),
+                'phone' => array_push($fieldRules, 'string', 'max:20'),
                 'number' => array_push($fieldRules, 'numeric'),
-                default  => array_push($fieldRules, 'string', 'max:255'),
+                default => array_push($fieldRules, 'string', 'max:255'),
             };
 
             $rules[$key] = $fieldRules;
@@ -148,11 +196,11 @@ class RegistrationController extends Controller
         $messages = [];
 
         foreach ($columnsDef as $col) {
-            $key = 'fields.' . $col['key'];
+            $key = 'fields.'.$col['key'];
             $messages["{$key}.required"] = "Le champ « {$col['header']} » est obligatoire.";
-            $messages["{$key}.max"]      = "Le champ « {$col['header']} » ne doit pas dépasser :max caractères.";
-            $messages["{$key}.numeric"]  = "Le champ « {$col['header']} » doit être un nombre.";
-            $messages["{$key}.string"]   = "Le champ « {$col['header']} » doit être du texte.";
+            $messages["{$key}.max"] = "Le champ « {$col['header']} » ne doit pas dépasser :max caractères.";
+            $messages["{$key}.numeric"] = "Le champ « {$col['header']} » doit être un nombre.";
+            $messages["{$key}.string"] = "Le champ « {$col['header']} » doit être du texte.";
         }
 
         return $messages;
@@ -168,9 +216,9 @@ class RegistrationController extends Controller
     private function normalizeKeyValue(string $value, string $type): string
     {
         return match ($type) {
-            'phone'  => preg_replace('/\D/', '', $value),
+            'phone' => preg_replace('/\D/', '', $value),
             'number' => (string) intval($value),
-            default  => mb_strtolower(trim($value)),
+            default => mb_strtolower(trim($value)),
         };
     }
 }

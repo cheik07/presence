@@ -4,10 +4,16 @@
             <h2 class="font-semibold text-xl text-gray-800 leading-tight">
                 {{ __('My Events') }}
             </h2>
-            <a href="{{ route('events.create') }}"
-               class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 focus:bg-indigo-700 active:bg-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition ease-in-out duration-150">
-                + {{ __('New Event') }}
-            </a>
+            <div class="flex items-center gap-3">
+                <a href="{{ route('events.archived') }}"
+                   class="inline-flex items-center px-4 py-2 bg-white border border-gray-300 rounded-md font-semibold text-xs text-gray-700 uppercase tracking-widest hover:bg-gray-50 transition">
+                    Archives
+                </a>
+                <a href="{{ route('events.create') }}"
+                   class="inline-flex items-center px-4 py-2 bg-indigo-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-indigo-700 focus:bg-indigo-700 active:bg-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition ease-in-out duration-150">
+                    + {{ __('New Event') }}
+                </a>
+            </div>
         </div>
     </x-slot>
 
@@ -55,7 +61,7 @@
                             </div>
                         </div>
                         <p class="mt-2 text-xs text-gray-400">
-                            {{ __('Auto-delete on') }} {{ $event->delete_at->translatedFormat('d F Y') }}
+                            Archivage prévu le {{ $event->archive_at->translatedFormat('d F Y') }}
                         </p>
                     </div>
                 </div>
